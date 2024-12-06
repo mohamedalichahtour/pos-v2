@@ -13,3 +13,4 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 # Création de la base de données déclarative
 Base = declarative_base()
+x=30
