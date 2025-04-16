@@ -8,9 +8,8 @@ SQLALCHEMY_DATABASE_URL =f'postgresql://{settings.database_username}:{settings.d
 
 # Création de l'engine de connexion
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
+    SQLALCHEMY_DATABASE_URL
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 # Création de la base de données déclarative
 Base = declarative_base()
-x=30
