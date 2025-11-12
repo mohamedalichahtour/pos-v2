@@ -53,7 +53,7 @@ async def add(db:Session ,  employee:schemas.EmployeeCreate):
         # add confirmation code fl base de données 
         activation_code = models.AccountActivation(employee_id=db_employee.id,email = db_employee.email,status=enums.TokenStatus.Pending,token=uuid.uuid1())
         db.add(activation_code)
-        db.commit() #idha mayhemkch fl mail teb3ath wala le wnzidou bouton f web bch inajm yekhou mail idha majehouch 
+        #db.commit() idha mayhemkch fl mail teb3ath wala le wnzidou bouton f web bch inajm yekhou mail idha majehouch 
         #db.refresh(activation_code)
 
         # send confirmation email
@@ -62,7 +62,7 @@ async def add(db:Session ,  employee:schemas.EmployeeCreate):
             'code':activation_code.token,
             'psw':not_hashed_psw,
         })
-        #db.commit() # idha product owner ichoun enoiu mail yelzm yousel
+        db.commit() # idha product owner ichoun enoiu mail yelzm yousel
     except Exception as e:
         print(e)
         #EX1: 

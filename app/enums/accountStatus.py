@@ -1,6 +1,6 @@
-from enum import Enum
+from .basicEnum import BasicEnum
 
-class AccountStatus(Enum):
+class AccountStatus(BasicEnum):
     Active = "Active"
     Inactive ="Inactive"
     

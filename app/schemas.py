@@ -1,7 +1,11 @@
 from datetime import datetime ,date
 from pydantic import BaseModel
 from app.enums import Gender, ContractType,AccountStatus,RoleType
-from typing import List
+from typing import List, Optional
+
+from app.enums.matchyConditionProperty import ConditionProperty
+from app.enums.matchyComparer import Comparer
+from app.enums.matchyFieldType import FieldType
 
 class OurBaseModel(BaseModel):
     class Config:
@@ -39,4 +43,23 @@ class ConfirmAccount(OurBaseModel):
 class BaseOut(OurBaseModel):
     detail : str
     status_code:int
+
+class MatchyCondition(OurBaseModel):
+    property: ConditionProperty
+    comparer: Optional[Comparer] = None
+    value: int | float | str | List[str]
+    custom_fail_message: Optional [str] = None
+
+
+class MatchyOption(OurBaseModel):
+    display_value: str
+    value: Optional [str] = None
+    mandatory: Optional [bool] = False 
+    type: FieldType
+    conditions: Optional[List[MatchyCondition]] = []
+
+class ImportPossibleFields(OurBaseModel):
+    possible_fields: List[MatchyOption] = []
+
+    
     

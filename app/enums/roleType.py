@@ -1,6 +1,6 @@
-from enum import Enum
+from .basicEnum import BasicEnum
 
-class RoleType(Enum):
+class RoleType(BasicEnum):
     Admin ="Admin"
     InventoryManager="InventoryManager"
     Superuser="Superuser"

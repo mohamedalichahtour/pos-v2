@@ -3,3 +3,7 @@ from .contractType import ContractType
 from .gender import Gender
 from .tokenStatus import TokenStatus
 from .roleType import RoleType
+from .matchyComparer import Comparer
+from .matchyConditionProperty import ConditionProperty
+from .matchyFieldType import FieldType
+from .basicEnum import BasicEnum

@@ -1,5 +1,5 @@
-from enum import Enum
+from .basicEnum import BasicEnum
 
-class Gender(Enum):
+class Gender(BasicEnum):
     Male = "Male"
     Female ="Female"
