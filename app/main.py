@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from .database import SessionLocal
 from . import schemas ,models, crud ,emailUtil,enums
 from datetime import datetime
+import re
 
 app = FastAPI()
 
@@ -58,11 +59,18 @@ def confirm_account(ConfirmAccountInput: schemas.ConfirmAccount,db:Session = Dep
         status_code=status.HTTP_200_OK
     )
 
+
+email_regex= r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+
+cnss_regex= r'^\d{8}-\d{2}$'
+phone_number_regex= r'^(?:\+216|00216)[ \-\.]?\d{8}$'
+
+
 options = [
     schemas.MatchyOption("First Name" ,"first_name" ,True , enums.FieldType.string),
     schemas.MatchyOption("Last Name" ,"last_name" ,True , enums.FieldType.string),
     schemas.MatchyOption("Email" ,"email" ,True , enums.FieldType.string , [
-        schemas.MatchyCondition(enums.ConditionProperty.regex, enums.Comparer.e,"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"),    ]),
+        schemas.MatchyCondition(enums.ConditionProperty.regex, enums.Comparer.e,email_regex),    ]),
     schemas.MatchyOption("Password" ,"password" ,True , enums.FieldType.string),
     schemas.MatchyOption("Number" ,"number" ,True , enums.FieldType.integer),
     schemas.MatchyOption("Birth Date" ,"birth_date" ,False , enums.FieldType.string),
@@ -76,18 +84,54 @@ options = [
     
     schemas.MatchyOption("Roles", "employee_roles",False , enums.FieldType.string),
     schemas.MatchyOption("Phone Number" ,"phone_number" ,False , enums.FieldType.string , [
-        schemas.MatchyCondition(enums.ConditionProperty.regex, enums.Comparer.e,"^(?:\+216|00216)[ \-\.]?\d{8}$"),])
+        schemas.MatchyCondition(enums.ConditionProperty.regex, enums.Comparer.e,phone_number_regex),])
 ]
 
+def is_regex_matched(pattern, field):
+    return field if re.match(pattern , field) else None  # netcheckinw itha worining nkhaliwha non ,idha error (mandatory) -> error 
+# fix me  : move later top utils file 
+def is_valid_email(field):
+    return is_regex_matched(email_regex(), field)
+
+def is_positive_int (field:str): 
+    try:
+        res = int(field)
+    except:
+        return None 
+    return res >= 0
+
+def is_valid_date(field: str):
+    try:
+        obj = datetime.strptime(field,'%d/''%m/%y')
+        return obj.isoformat()
+    except:
+        return None
+    
+def isCdiOrCdd(field):
+    return field in [enums.ContractType.Cdi, enums.ContractType.Cdd]
+
+def is_valid_cnss_number(field):
+    return is_regex_matched(cnss_regex , field)
+    #idha mch shih ama contract type mch cdi , cdd => warning
+    #=> error 
+def is_valid_phone_number(field):
+    return is_regex_matched(phone_number_regex , field)
+
+def are_roles_valid(field) :
+    #admin ,vendor 
+    roles_name =field.
+
+
+
 fields_check = {# field to validate :(function to validate field , custom fail message or True if no custom message)
-    "email": (lambda employee,field: is_valid_email(field), "Wrong mail format"),
-    "gender": (lambda employee,field: enums.Gender.is_valid_enum_value(field), f"Possible values are : {enums.Gender.getPossibleValues()}"),
-    "contract_type": (lambda employee,field: enums.ContractType.is_valid_enum_value(field), f"Possible values are : {enums.ContractType.getPossibleValues()}"),
-    "number": (lambda employee,field: is_positive_int(field), "Number must be a positive integer >= 0"),
-    "birth_date": (lambda employee,field: is_valid_date(field), "Birth date must be in format dd-MM-yyyy"),
-    "cnss_number": (lambda employee, field: is_valid_cnss_number(field), "it should be 8 digits - 2 digis=ts and its mandatory for cdi cdd"),
-   "phone_number": (lambda employee,field: is_valid_phone_number(field), "Phone number must be in format +216XXXXXXXX  8 digits"),
-   "employee_roles": (lambda employee,field: are_roles_valid(field),f"Possible values are : {enums.RoleType.getPossibleValues()}"),
+    "email": (lambda field: is_valid_email(field), "Wrong mail format"),
+    "gender": (lambda field: enums.Gender.is_valid_enum_value(field), f"Possible values are : {enums.Gender.getPossibleValues()}"),
+    "contract_type": (lambda field: enums.ContractType.is_valid_enum_value(field), f"Possible values are : {enums.ContractType.getPossibleValues()}"),
+    "number": (lambda field: is_positive_int(field), "Number must be a positive integer >= 0"),
+    "birth_date": (lambda field: is_valid_date(field), "Birth date must be in format dd-MM-yyyy"),
+    "cnss_number": (lambda field: is_valid_cnss_number(field), "it should be 8 digits - 2 digis=ts and its mandatory for cdi cdd"),
+   "phone_number": (lambda field: is_valid_phone_number(field), "Phone number must be in format +216XXXXXXXX  8 digits"),
+   "employee_roles": (lambda field: are_roles_valid(field),f"Possible values are : {enums.RoleType.getPossibleValues()}"),
    }
 
 @app.post("/employees/import")
