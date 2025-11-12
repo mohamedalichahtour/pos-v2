@@ -99,4 +99,3 @@ def getPossibleFields(db: Session = Depends(get_db)):
     return schemas.ImportPossibleFields(
         possible_fields= options,
     )
-

@@ -1,6 +1,8 @@
 from enum import Enum 
 
 class ConditionProperty (Enum):
-    value ="value"
-    regex = "regex"
-    length = "length"
+    none ="none"
+    float = "float"
+    integer = "integer"
+    string = "string"
+    bool = "bool"
