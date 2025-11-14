@@ -1,0 +1,211 @@
+from fastapi import Depends, FastAPI, HTTPException ,status
+
+from sqlalchemy.orm import Session
+
+from .database import SessionLocal
+from . import schemas ,models, crud ,emailUtil,enums
+from datetime import datetime
+import re
+
+app = FastAPI()
+
+# Dependency
+def get_db():
+    db= SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+@app.get("/")
+async def root():
+    return await emailUtil.simple_send(["m@yopmail.com"],{
+    "first_name" : "aaa",
+    "last_name" : "vvv"   
+    })
+
+@app.post("/employee/",response_model=schemas.EmployeeOut)
+async def create_user(employee: schemas.EmployeeCreate,db:Session = Depends(get_db)):
+    if employee.password != employee.confirm_password:
+        raise HTTPException(status_code=400 ,detail="Password must match!")
+    db_employee = crud.get_by_email(db , email= employee.email)
+    if db_employee:
+        raise HTTPException(status_code=400 ,detail="Email already registred")
+    return await crud.add(db=db,employee=employee)
+
+@app.patch("/employee",response_model=schemas.BaseOut)
+def confirm_account(ConfirmAccountInput: schemas.ConfirmAccount,db:Session = Depends(get_db)):
+    confirmation_code = crud.get_confirmation_code(db,ConfirmAccountInput.confirmation_code)
+    if not confirmation_code:
+        raise HTTPException(status_code=400, detail="token does not exist") 
+    if confirmation_code.status == enums.TokenStatus.Used:
+        raise HTTPException(status_code=400, detail="token already used") 
+    diff = (datetime.now() - confirmation_code.created_on).seconds
+
+    if diff >3600:  
+        raise HTTPException(status_code=400, detail="token expired")
+    
+    db.query(models.Employee).filter (models.Employee.id ==confirmation_code.employee_id).\
+    update({models.Employee.account_status:enums.AccountStatus.Active},synchronize_session=False)
+
+    db.commit()
+
+    db.query(models.AccountActivation).filter (models.AccountActivation.id == confirmation_code.id).\
+    update({models.AccountActivation:enums.TokenStatus.Used},synchronize_session=False)
+    db.commit()
+    
+    return schemas.BaseOut(
+        detail="Account confirmed",
+        status_code=status.HTTP_200_OK
+    )
+
+
+email_regex= r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+
+cnss_regex= r'^\d{8}-\d{2}$'
+phone_number_regex= r'^(?:\+216|00216)[ \-\.]?\d{8}$'
+
+mandatory_fields = {
+    "first_name" :"First Name",
+    "last_name" : "Last Name",
+    "email" : "Email",
+    "password" : "Password",
+    "number" : "Number",
+    "contract_type" : "Contract Type",
+    "gender" : "Gender",
+    "employee_roles" : "Roles",
+    }
+optional_fields = {
+    "birth_date" : "Birth Date",
+    "address" : "Address",
+    "phone_number" : "Phone Number",
+    }
+mandatory_with_condition = {
+    "cnss_number" : ("CNSS Number" , lambda employee: isCdiOrCdd(employee)),
+    }
+
+
+possible_fields = {
+    **mandatory_fields, 
+    **optional_fields,
+    **mandatory_with_condition,
+}
+
+options = [
+    schemas.MatchyOption( mandatory_fields["first_name"] , "first_name" ,True , enums.FieldType.string),
+    schemas.MatchyOption( mandatory_fields["last_name"] ,"last_name" ,True , enums.FieldType.string),
+    schemas.MatchyOption( mandatory_fields["email"] ,"email" ,True , enums.FieldType.string , [
+        schemas.MatchyCondition(enums.ConditionProperty.regex, enums.Comparer.e,email_regex),    ]),
+    schemas.MatchyOption( mandatory_fields["password"] ,"password" ,True , enums.FieldType.string),
+    schemas.MatchyOption( mandatory_fields["number"] ,"number" ,True , enums.FieldType.integer),
+    schemas.MatchyOption( optional_fields["birth_date"] ,"birth_date" ,False , enums.FieldType.string),
+    schemas.MatchyOption( optional_fields["address"] ,"address" ,False , enums.FieldType.string),
+    schemas.MatchyOption(mandatory_with_condition["cnss_number"][0] ,"cnss_number" ,False , enums.FieldType.string),
+    schemas.MatchyOption( mandatory_fields["contract_type"], "contract_type",False , enums.FieldType.string, [
+        schemas.MatchyCondition(enums.ConditionProperty.value , enums.Comparer._in , enums.ContractType.getPossibleValues())
+    ]),
+    schemas.MatchyOption( mandatory_fields["gender"], "gender",False , enums.FieldType.string, [
+        schemas.MatchyCondition(enums.ConditionProperty.value , enums.Comparer._in , enums.Gender.getPossibleValues())
+    ]),
+    
+    schemas.MatchyOption(mandatory_fields["employee_roles"], "employee_roles",False , enums.FieldType.string),
+    schemas.MatchyOption(optional_fields["phone_number"] ,"phone_number" ,False , enums.FieldType.string , [
+        schemas.MatchyCondition(enums.ConditionProperty.regex, enums.Comparer.e,phone_number_regex),])
+]
+
+def is_regex_matched(pattern, field):
+    return field if re.match(pattern , field) else None  # netcheckinw itha worining nkhaliwha non ,idha error (mandatory) -> error 
+# fix me  : move later top utils file 
+def is_valid_email(field):
+    return field if is_regex_matched(email_regex(), field) else None
+
+def is_positive_int (field:str): 
+    try:
+        res = int(field)
+    except:
+        return None 
+    return res if res >= 0  else None
+
+def is_valid_date(field: str):
+    try:
+        obj = datetime.strptime(field,'%d/''%m/%y')
+        return obj.isoformat()
+    except:
+        return None
+    
+def isCdiOrCdd(employee):
+    return employee["contract_type"] in [enums.ContractType.Cdi, enums.ContractType.Cdd]
+
+def is_valid_cnss_number(field):
+    return field if is_regex_matched(cnss_regex , field) else None
+    #idha mch shih ama contract type mch cdi , cdd => warning
+    #=> error 
+def is_valid_phone_number(field):
+    return field if is_regex_matched(phone_number_regex , field) else None
+
+def are_roles_valid(field) :
+    #admin ,  ' 7at espace'venDor 
+    res = []
+    for roles_name in field.split(","):
+        val= enums.RoleType.is_valid_enum_value(roles_name)
+        if not val:
+            return None
+        res.append(val)
+    return res # [enums.RoleType.Admin , enums.RoleType.Vendor]
+
+
+
+
+
+fields_check = {# field to validate :(function to validate field , custom fail message or True if no custom message)
+    "email": (lambda field: is_valid_email(field), "Wrong mail format"),
+    "gender": (lambda field: enums.Gender.is_valid_enum_value(field), f"Possible values are : {enums.Gender.getPossibleValues()}"),
+    "contract_type": (lambda field: enums.ContractType.is_valid_enum_value(field), f"Possible values are : {enums.ContractType.getPossibleValues()}"),
+    "number": (lambda field: is_positive_int(field), "Number must be a positive integer >= 0"),
+    "birth_date": (lambda field: is_valid_date(field), "Birth date must be in format dd-MM-yyyy"),
+    "cnss_number": (lambda field: is_valid_cnss_number(field), "it should be 8 digits - 2 digis=ts and its mandatory for cdi cdd"),
+   "phone_number": (lambda field: is_valid_phone_number(field), "Phone number must be in format +216XXXXXXXX  8 digits"),
+   "employee_roles": (lambda field: are_roles_valid(field),f"Possible values are : {enums.RoleType.getPossibleValues()}"),
+   }
+
+
+def validate_employee_data(employee):
+    errors=[]
+    Warnings=[]
+    wrong_cells = [] # bech nraj3ouhom lel matchy ylawanhom bel ahmer 
+
+    for field in possible_fields:
+        if field  not in employee :
+            if field in optional_fields:
+                continue
+            if field in mandatory_fields or (field in mandatory_with_condition and mandatory_with_condition[field][1]()) :
+                errors.append(f"{possible_fields[field]} is mandatory but missing ")
+                wrong_cells.append(employee[field])
+                continue
+            
+
+
+
+@app.post("/employees/import")
+def importEmployees():
+    pass
+
+@app.get("/employees/possibleImportFields")
+def getPossibleFields(db: Session = Depends(get_db)):
+    return schemas.ImportPossibleFields(
+        possible_fields= options,
+    )
+
+@app.post ("/employees/csv")
+def upload(entry: schemas.MatchyUploadEntry, db: Session = Depends (get_db)):
+    employees= entry.lines
+    if not employees: #front lezmou ygeri enou fama au moins ligne 
+        raise HTTPException(status_code=400, detail="Nothing to do , empty file")
+    headers_fields = employees[0].keys() 
+    missing_mandatory_fields = set(mandatory_fields.keys()) - employees[0].keys()  # 3tina thika f matchy eli input valid 
+    if missing_mandatory_fields:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Missing mandatory fields : {', '.join([display for field , display in missing_mandatory_fields.items()])}"
+        )
+    

@@ -18,6 +18,20 @@ def get_by_email(db:Session ,email:int):
 def get_all(db:Session ,skip:int = 0, limit: int= 100):
     return db.query(models.Employee).offset(skip).limit(limit).all()
 
+error_keys = {
+    "employee_roles_employee_id_fkey" :"No Employee with this id",
+    "employee_roles_pkey":"No Employee Role with this id",
+    "ck_employees_cnss_number":"It should be in the format XXXXXXXX-XX where X is a digit.",
+    "employees_email_keys":"Email already used ",
+    "employees_pkey":"No Employee with this id",
+}
+def get_error_message(error_message):
+    for error_key in error_keys:
+        if error_key in error_message:
+            return error_keys[error_key] 
+
+    return "something went wrong"
+
 
 async def add(db:Session ,  employee:schemas.EmployeeCreate):
     try:    
@@ -64,7 +78,8 @@ async def add(db:Session ,  employee:schemas.EmployeeCreate):
         })
         db.commit() # idha product owner ichoun enoiu mail yelzm yousel
     except Exception as e:
-        print(e)
+        db.rollback()
+        print()
         #EX1: 
         #tkhayel andek customers , jek client  f tel (andek service support ) 9alek rani hawelt nzid userwjetni err hedhi 
         #chouflihal /// chtaaml enti houni ?? li howa ena salek lwehlin  
@@ -76,7 +91,7 @@ async def add(db:Session ,  employee:schemas.EmployeeCreate):
             hint  taarf esm el constraint
             print(e) e contail all details 
         """
-        raise HTTPException(status_code=500 ,detail="something went wrong , please try again or contact support  ")
+        raise HTTPException(status_code=500 ,detail=get_error_message(str(e)))
 
 
 

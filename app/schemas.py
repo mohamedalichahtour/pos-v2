@@ -1,7 +1,7 @@
 from datetime import datetime ,date
 from pydantic import BaseModel
 from app.enums import Gender, ContractType,AccountStatus,RoleType
-from typing import List, Optional
+from typing import List, Optional , Dict
 
 from app.enums.matchyConditionProperty import ConditionProperty
 from app.enums.matchyComparer import Comparer
@@ -61,5 +61,22 @@ class MatchyOption(OurBaseModel):
 class ImportPossibleFields(OurBaseModel):
     possible_fields: List[MatchyOption] = []
 
+class MatchyCell(OurBaseModel):
+    value: str
+    rowIndex: int
+    columnIndex: int
+
+class MatchyUploadEntry(OurBaseModel):
+    lines: List[Dict[str, MatchyCell]] # [{cnss number: {40,1,2}, roles: {admin,1,3} } , {...} ,{empp2} ] # enou emplployee lkol en tant que dict andhom nafs l keys 
+
+class MatchyWrongCell(OurBaseModel):
+    message: str
+    rowIndex: int
+    colIndex: int
+
+class ImportResponse(OurBaseModel):
+    errors: str
+    warnings: str
+    wrongCells: List[MatchyWrongCell] 
     
     

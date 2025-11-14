@@ -13,3 +13,4 @@ class BasicEnum(str , Enum):
             if field.uper() == val.value.upper():
                 return val
         return None
+    
