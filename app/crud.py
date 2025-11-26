@@ -10,10 +10,6 @@ def get_confirmation_code(db:Session ,code:str):
 def get(db:Session ,id:int):
     return db.query(models.Employee).filter(models.Employee.id == id).first()
 
-def get_by_email(db:Session ,email:int):
-    return db.query(models.Employee).filter(models.Employee.email == email).first()
-
-
 
 def get_all(db:Session ,skip:int = 0, limit: int= 100):
     return db.query(models.Employee).offset(skip).limit(limit).all()
@@ -22,7 +18,7 @@ error_keys = {
     "employee_roles_employee_id_fkey" :"No Employee with this id",
     "employee_roles_pkey":"No Employee Role with this id",
     "ck_employees_cnss_number":"It should be in the format XXXXXXXX-XX where X is a digit.",
-    "employees_email_keys":"Email already used ",
+    "employees_email_key":"Email already used ",
     "employees_pkey":"No Employee with this id",
 }
 def get_error_message(error_message):
@@ -31,6 +27,16 @@ def get_error_message(error_message):
             return error_keys[error_key] 
 
     return "something went wrong"
+
+def add_error(text ,db):
+    try:
+        db.add(models.Error(
+            text=text
+            ))
+        db.commit()
+
+    except Exception as e:
+        raise HTTPException(status_code=500 ,detail="something went wrong ")
 
 
 async def add(db:Session ,  employee:schemas.EmployeeCreate):
@@ -79,19 +85,12 @@ async def add(db:Session ,  employee:schemas.EmployeeCreate):
         db.commit() # idha product owner ichoun enoiu mail yelzm yousel
     except Exception as e:
         db.rollback()
-        print()
         #EX1: 
         #tkhayel andek customers , jek client  f tel (andek service support ) 9alek rani hawelt nzid userwjetni err hedhi 
         #chouflihal /// chtaaml enti houni ?? li howa ena salek lwehlin  
-        
-        #Ex2:
-        """  cnss number regex ck_employee_cnss_number string...
-            DETAIL  
-            aleh nraj3ou something went wrong wahna narfou eli something howa regex cnss number ghalet
-            hint  taarf esm el constraint
-            print(e) e contail all details 
-        """
-        raise HTTPException(status_code=500 ,detail=get_error_message(str(e)))
+        text=str(e)
+        add_error(text,db)
+        raise HTTPException(status_code=500 ,detail=get_error_message(text))
 
 
 

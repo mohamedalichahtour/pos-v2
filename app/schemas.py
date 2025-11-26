@@ -9,8 +9,11 @@ from app.enums.matchyFieldType import FieldType
 
 class OurBaseModel(BaseModel):
     class Config:
-        orm_model = True
+        form_attributes = True
 
+class BaseOut(OurBaseModel):   #YELZM AY OUT yest3ml baseout hedha
+    detail : str
+    status_code:int
 
 class EmployeeBase(OurBaseModel):
 
@@ -40,9 +43,7 @@ class EmployeeOut(EmployeeBase):
 class ConfirmAccount(OurBaseModel):
     confirmation_code :str
 
-class BaseOut(OurBaseModel):
-    detail : str
-    status_code:int
+
 
 class MatchyCondition(OurBaseModel):
     property: ConditionProperty
@@ -68,13 +69,14 @@ class MatchyCell(OurBaseModel):
 
 class MatchyUploadEntry(OurBaseModel):
     lines: List[Dict[str, MatchyCell]] # [{cnss number: {40,1,2}, roles: {admin,1,3} } , {...} ,{empp2} ] # enou emplployee lkol en tant que dict andhom nafs l keys 
+    forceUpload:Optional[bool] = False
 
 class MatchyWrongCell(OurBaseModel):
     message: str
     rowIndex: int
     colIndex: int
 
-class ImportResponse(OurBaseModel):
+class ImportResponse(BaseOut):
     errors: str
     warnings: str
     wrongCells: List[MatchyWrongCell] 
