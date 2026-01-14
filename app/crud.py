@@ -42,7 +42,7 @@ def add_error(text ,db):
 async def add(db:Session ,  employee:schemas.EmployeeCreate):
     try:    
         # fix me later when reading about security in fastapi
-        not_hashed_psw= employee.password
+        not_hashed_psw= employee.password    
         employee.password=employee.password + "notreallyhashed"
         # fl moment hedha db model andha id = null
         employee_data =employee.model_dump()
@@ -70,7 +70,7 @@ async def add(db:Session ,  employee:schemas.EmployeeCreate):
         #    db.commit()
         #    db.refresh(db_role)
         db.add_all([models.EmployeeRole(role = role , employee_id=db_employee.id)for role in roles])
-        # add confirmation code fl base de données 
+        # add confirmation code fl base de données  (fixe me later duplicated code )
         activation_code = models.AccountActivation(employee_id=db_employee.id,email = db_employee.email,status=enums.TokenStatus.Pending,token=uuid.uuid1())
         db.add(activation_code)
         #db.commit() idha mayhemkch fl mail teb3ath wala le wnzidou bouton f web bch inajm yekhou mail idha majehouch 

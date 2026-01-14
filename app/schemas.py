@@ -79,6 +79,6 @@ class MatchyWrongCell(OurBaseModel):
 class ImportResponse(BaseOut):
     errors: str
     warnings: str
-    wrongCells: List[MatchyWrongCell] 
+    wrong_cells: List[MatchyWrongCell] 
     
     

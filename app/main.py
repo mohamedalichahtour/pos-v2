@@ -1,13 +1,22 @@
 from email.mime import message
+from typing import Annotated
+import uuid
 from fastapi import Depends, FastAPI, HTTPException ,status
 
 from sqlalchemy.orm import Session
+
+from app.routers import employee
 
 from .database import SessionLocal
 from . import schemas ,models, crud ,emailUtil,enums
 from datetime import datetime
 import re
-
+from http.client import HTTPException
+from fastapi import APIRouter,FastAPI
+from sqlalchemy.orm import Session
+#rom app.external_services import emailServices
+from app.crud import add_error
+from app import models, schemas
 from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI()
 # fixme : please use specific origins 
@@ -18,6 +27,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+async def pagination_params(skip: int = 0, limit: int = 10):
+    return {"skip": skip, "limit": limit}
 
 # Dependency
 def get_db():
@@ -33,6 +46,12 @@ async def root():
     "first_name" : "aaa",
     "last_name" : "vvv"   
     })
+PaginationDep = Annotated[pagination_params, Depends()]
+DbDep = Annotated[Session, Depends(get_db)] 
+
+@app.get("/employees")
+def get_all(db: DbDep ):
+    pass
 
 @app.post("/employee/",response_model=schemas.EmployeeOut)
 async def create_user(employee: schemas.EmployeeCreate,db:Session = Depends(get_db)):
@@ -73,13 +92,12 @@ def confirm_account(ConfirmAccountInput: schemas.ConfirmAccount,db:Session = Dep
 email_regex= r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
 
 cnss_regex= r'^\d{8}-\d{2}$'
-phone_number_regex= r'^(?:\+216|00216)[ \-\.]?\d{8}$'
+phone_number_regex= r'^\d{8}$'
 
 mandatory_fields = {
     "first_name" :"First Name",
     "last_name" : "Last Name",
     "email" : "Email",
-    "password" : "Password",
     "number" : "Number",
     "contract_type" : "Contract Type",
     "gender" : "Gender",
@@ -111,11 +129,12 @@ options = [
     schemas.MatchyOption( display_value= mandatory_fields["last_name"] ,value="last_name" ,mandatory=True , type=enums.FieldType.string),
     schemas.MatchyOption( display_value= mandatory_fields["email"] ,value="email" ,mandatory=True , type=enums.FieldType.string ,conditions= [
         schemas.MatchyCondition(property=enums.ConditionProperty.regex, comparer=enums.Comparer.e,value=email_regex),    ]),
-    schemas.MatchyOption(display_value= mandatory_fields["password"] ,value="password" ,mandatory=True , type=enums.FieldType.string),
     schemas.MatchyOption(display_value= mandatory_fields["number"] ,value="number" ,mandatory=True , type=enums.FieldType.integer),
     schemas.MatchyOption(display_value= optional_fields["birth_date"] ,value="birth_date" ,mandatory=False , type=enums.FieldType.string),
     schemas.MatchyOption(display_value= optional_fields["address"] ,value="address" ,mandatory=False , type=enums.FieldType.string),
-    schemas.MatchyOption(display_value= mandatory_with_condition["cnss_number"][0], value="cnss_number",mandatory=False , type=enums.FieldType.string),
+    schemas.MatchyOption(display_value= mandatory_with_condition["cnss_number"][0], value="cnss_number",mandatory=False , type=enums.FieldType.string,conditions= [
+        schemas.MatchyCondition(property=enums.ConditionProperty.regex , comparer=enums.Comparer.e , value=cnss_regex)
+    ]),
     schemas.MatchyOption(display_value= mandatory_fields["contract_type"],value= "contract_type",mandatory=True , type=enums.FieldType.string,conditions= [
         schemas.MatchyCondition(property=enums.ConditionProperty.value , comparer=enums.Comparer._in , value=enums.ContractType.getPossibleValues())
     ]),
@@ -203,9 +222,9 @@ def validate_employee_data(employee):
 
         if employee_to_add[field] =='': #birth date may be optional =""
             if is_field_mandatory(employee, field):
-                msg = f"{possible_fields[field]} is mandatory but missing "
+                msg = f"{possible_fields[field][0]} is mandatory but missing "
                 errors.append(msg)
-                wrong_cells.append(schemas.MatchyWrongCell(msg, cell.rowIndex, cell.columnIndex))
+                wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, columnIndex=cell.columnIndex))
             else:
                 employee_to_add[field] = None
         elif field in fields_check:
@@ -213,7 +232,7 @@ def validate_employee_data(employee):
             if converted_val is None: # aleh mamltch if not converted_val  khater ken je 3ana type bool force ==> false valid value , in >= 0 converted_value = 0
                 msg = fields_check[field][1]
                 (errors  if is_field_mandatory(employee, field) else Warnings).append(msg)
-                wrong_cells.append(schemas.MatchyWrongCell(msg, cell.rowIndex, cell.columnIndex))
+                wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, columnIndex=cell.columnIndex))
             else:
                 employee_to_add[field] = converted_val
     return (errors , Warnings , wrong_cells, employee_to_add )
@@ -226,6 +245,7 @@ def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Sessi
         wrong_cells = []
         employees_to_add = [] # bech nesta3mlouha fel batch mbaed , bech nlemou data lkol w nsobou fard mara
         roles_par_email = {}  # bech nraj3ouhom lel matchy ylawanhom bel ahmer
+        
         roles=[]    
         for line, employee in enumerate(employees): # for i in range (len (employees))  line = i , employee = employees[i]
             emp_errors , emp_warnings , emp_wrong_cells, emp = validate_employee_data(employee)
@@ -237,9 +257,13 @@ def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Sessi
                 warnings.append(f"\nLine {line +1} :\n{msg}")
             if emp_wrong_cells:
                wrong_cells.extend(emp_wrong_cells)  
-            employees_to_add.append(models.Employee(**emp.__dict__))
-            roles_par_email[emp.get("email")] = emp.get("roles",[])   #email unique
-            roles.append (emp.get("email"),[])  
+
+
+            roles_par_email[emp.get("email")] = emp.pop("employee_roles",[])   #email unique
+            emp['password'] = uuid.uuid1()
+            employees_to_add.append(models.Employee(**emp))
+            
+            
 
 
         for field in unique_fields:
@@ -253,19 +277,21 @@ def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Sessi
                 if val in values:
                     msg= f"{possible_fields[field]} should be unique . but this value exist more than one time in the field "
                     (errors if is_field_mandatory(employee, field) else warnings).append(msg)
-                    wrong_cells.append(schemas.MatchyWrongCell(msg, cell.rowIndex, cell.columnIndex))
+                    wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, columnIndex=cell.columnIndex))
                 else:
                     values.add(val) 
-                duplicated_vals =db.query(models.Employee).filter(unique_fields[field] ._in(values)).all()
-                if duplicated_vals:
-                    msg=f"{possible_fields[field]} should be unique.  {(', ').join(duplicated_vals)} already exist in database"
-                    (errors if is_field_mandatory(employee, field) else warnings).append(msg)
-                    wrong_cells.append(schemas.MatchyWrongCell(msg, cell.rowIndex, cell.columnIndex))           
+            duplicated_vals =db.query(models.Employee).filter(unique_fields[field] .in_(values)).all()
+            if duplicated_vals:
+                msg=f"{possible_fields[field]} should be unique.  {(', ').join(duplicated_vals)} already exist in database"
+                (errors if is_field_mandatory(employee, field) else warnings).append(msg)
+                wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, columnIndex=cell.columnIndex))           
         if errors or warnings and not force_upload:  # oumourou el force mayet3adech idha errors w yet3ada idha wornings ama lezm force upload = true
             return schemas.ImportResponse(
                 errors=('\n').join(errors),
                 warnings=('\n').join(warnings),
-                wrongCells= wrong_cells
+                wrongCells= wrong_cells,
+                detail="something went wrong",
+                status_code=400,
             )  
         #exercice add 
         #add all vs nektbou lquery wahadna ama rod belk w hawl estaml l orm le max 
@@ -273,9 +299,41 @@ def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Sessi
         db.add_all(employees_to_add)
         db.flush() # field id fih value  , email mawjoud 
         # case 1 :imagine employees lost their order 
-        db.add_all([[models.EmployeeRole(employee_id= emp.id, role=role) for role in roles_par_email[emp.email]] for emp in employees_to_add])
-        db.commit()
+        employee_roles =[]
+        for emp in employees_to_add:
+            for role in roles_par_email[emp.email]:
+                employee_roles.append(models.EmployeeRole(employee_id= emp.id, role=role))
 
+        db.add_all(employee_roles)
+        db.flush()
+
+        activation_codes_to_add =[]
+        for emp in employees_to_add:
+            activation_code = models.AccountActivation(employee_id=emp.id,email = emp.email,status=enums.TokenStatus.Pending,token=uuid.uuid1())
+            activation_codes_to_add.append(activation_code)
+        
+        db.add_all(activation_codes_to_add)
+        db.flush()
+        
+        
+            #db.commit() idha mayhemkch fl mail teb3ath wala le wnzidou bouton f web bch inajm yekhou mail idha majehouch 
+            #db.refresh(activation_code)
+
+            #send confirmation email
+        for code in activation_codes_to_add:
+            await emailUtil.simple_send([db_employee.email],{
+                'name':db_employee.first_name,
+                'code':code.token,
+                'psw':not_hashed_psw,
+            })
+
+        
+        #db.add_all([[models.EmployeeRole(employee_id= emp.id, role=role) for role in roles_par_email[emp.email]] for emp in employees_to_add])
+        #db.commit()
+
+
+
+        
     except Exception as e:
         db.rollback()
         text=str(e)
@@ -325,7 +383,7 @@ def get_error_message(error_message):
 def importEmployees():
     pass
 
-@app.get("/employees/possibleImportFields")
+@app.get("/employees/possibleFields")
 def getPossibleFields(db: Session = Depends(get_db)):
     return schemas.ImportPossibleFields(
         possible_fields= options,
@@ -336,13 +394,34 @@ def upload(entry: schemas.MatchyUploadEntry, db: Session = Depends (get_db)):
     employees= entry.lines
     if not employees: #front lezmou ygeri enou fama au moins ligne 
         raise HTTPException(status_code=400, detail="Nothing to do , empty file")
-    headers_fields = employees[0].keys() 
+    
+    
     missing_mandatory_fields = set(mandatory_fields.keys()) - employees[0].keys()  # 3tina thika f matchy eli input valid 
     if missing_mandatory_fields:
         raise HTTPException(
             status_code=400,
-            detail=f"Missing mandatory fields : {', '.join([display for field , display in missing_mandatory_fields.items()])}"
+            detail=f"Missing mandatory fields : {(', ').join([mandatory_fields[field] for field in missing_mandatory_fields]) }"
         )
     
     return valid_employees_data_and_upload(employees, entry.forceUpload , db)
+
     
+
+#@app.get("/employees/", response_model=schemas.EmployeeOut)
+#def get(db: DbDep, pagination_param: schemas.PaginationParam , name_substr: str = None):
+#    try:
+#        employees , total_records, total_pages= get_employees(db, pagination_param, name_substr)
+#    except Exception as e:
+#        db.rollback()
+#        text=str(e)
+#        add_error(text, db)
+#        raise HTTPException(status_code=500, detail=get_error_message(text, error_keys))
+#    return schemas.EmployeeListOut(
+#        status_code= 200 ,
+#        detail="all employees",
+#        list = [schemas.EmployeeOut(**employee.__dict__ , roles=[employee_role.role for employee_role in employee.roles]) for employee in employees],
+#        page_number=pagination_param.page_number,
+#        page_size=pagination_param.page_size,
+#        total_pages= total_pages,
+#        total_records= total_records )
+
