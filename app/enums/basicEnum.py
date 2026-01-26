@@ -10,7 +10,7 @@ class BasicEnum(str , Enum):
     @classmethod
     def is_valid_enum_value(cls,field):
         for val in cls:
-            if field.uper() == val.value.upper():
+            if field.upper() == val.value.upper():
                 return val
         return None
     

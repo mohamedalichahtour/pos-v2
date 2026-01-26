@@ -65,7 +65,7 @@ class ImportPossibleFields(OurBaseModel):
 class MatchyCell(OurBaseModel):
     value: str
     rowIndex: int
-    columnIndex: int
+    colIndex: int
 
 class MatchyUploadEntry(OurBaseModel):
     lines: List[Dict[str, MatchyCell]] # [{cnss number: {40,1,2}, roles: {admin,1,3} } , {...} ,{empp2} ] # enou emplployee lkol en tant que dict andhom nafs l keys 
@@ -77,8 +77,8 @@ class MatchyWrongCell(OurBaseModel):
     colIndex: int
 
 class ImportResponse(BaseOut):
-    errors: str
-    warnings: str
-    wrong_cells: List[MatchyWrongCell] 
+    errors: Optional[str] = None
+    warnings: Optional[str] = None  
+    wrong_cells: Optional[List[MatchyWrongCell]] = []  
     
     

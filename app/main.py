@@ -11,7 +11,6 @@ from .database import SessionLocal
 from . import schemas ,models, crud ,emailUtil,enums
 from datetime import datetime
 import re
-from http.client import HTTPException
 from fastapi import APIRouter,FastAPI
 from sqlalchemy.orm import Session
 #rom app.external_services import emailServices
@@ -150,10 +149,10 @@ options = [
 def is_regex_matched(pattern, field):
     return field if re.match(pattern , field) else None  # netcheckinw itha worining nkhaliwha non ,idha error (mandatory) -> error 
 # fix me  : move later top utils file 
-def is_valid_email(field):
-    return field if is_regex_matched(email_regex(), field) else None
+def is_valid_email(field: str):
+    return field if is_regex_matched(email_regex, field) else None
 
-def is_positive_int (field:str): 
+def is_positive_int (field: str): 
     try:
         res = int(field)
     except:
@@ -224,7 +223,7 @@ def validate_employee_data(employee):
             if is_field_mandatory(employee, field):
                 msg = f"{possible_fields[field][0]} is mandatory but missing "
                 errors.append(msg)
-                wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, columnIndex=cell.columnIndex))
+                wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, colIndex=cell.colIndex))
             else:
                 employee_to_add[field] = None
         elif field in fields_check:
@@ -232,13 +231,13 @@ def validate_employee_data(employee):
             if converted_val is None: # aleh mamltch if not converted_val  khater ken je 3ana type bool force ==> false valid value , in >= 0 converted_value = 0
                 msg = fields_check[field][1]
                 (errors  if is_field_mandatory(employee, field) else Warnings).append(msg)
-                wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, columnIndex=cell.columnIndex))
+                wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, colIndex=cell.colIndex))
             else:
                 employee_to_add[field] = converted_val
     return (errors , Warnings , wrong_cells, employee_to_add )
 
-def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Session = Depends(get_db)):
-    try:
+async def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Session = Depends(get_db)):
+    #try:
          
         errors = []
         warnings = []
@@ -267,7 +266,7 @@ def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Sessi
 
 
         for field in unique_fields:
-            values ={}
+            values = set()
             for line , employee in enumerate(employees):
                 cell = employee.get (field)
                 val = cell.value.strip()
@@ -277,14 +276,24 @@ def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Sessi
                 if val in values:
                     msg= f"{possible_fields[field]} should be unique . but this value exist more than one time in the field "
                     (errors if is_field_mandatory(employee, field) else warnings).append(msg)
-                    wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, columnIndex=cell.columnIndex))
+                    wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, colIndex=cell.colIndex))
                 else:
                     values.add(val) 
-            duplicated_vals =db.query(models.Employee).filter(unique_fields[field] .in_(values)).all()
+
+                    
+            duplicated_vals =db.query(unique_fields[field]).filter(unique_fields[field] .in_(values)).all()
+            duplicated_vals = {str(val[0])  for val in duplicated_vals}
             if duplicated_vals:
                 msg=f"{possible_fields[field]} should be unique.  {(', ').join(duplicated_vals)} already exist in database"
                 (errors if is_field_mandatory(employee, field) else warnings).append(msg)
-                wrong_cells.append(schemas.MatchyWrongCell(message=msg, rowIndex=cell.rowIndex, columnIndex=cell.columnIndex))           
+                for employee in employees:
+                    cell = employee.get (field)
+                    val = cell.value.strip()
+
+                    if val in duplicated_vals:
+                        wrong_cells.append(schemas.MatchyWrongCell(message=f"{possible_fields[field]} should be unique.  {val} already exist in database", rowIndex=cell.rowIndex, colIndex=cell.colIndex))     
+
+
         if errors or warnings and not force_upload:  # oumourou el force mayet3adech idha errors w yet3ada idha wornings ama lezm force upload = true
             return schemas.ImportResponse(
                 errors=('\n').join(errors),
@@ -308,42 +317,42 @@ def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Sessi
         db.flush()
 
         activation_codes_to_add =[]
+        email_data = []
         for emp in employees_to_add:
-            activation_code = models.AccountActivation(employee_id=emp.id,email = emp.email,status=enums.TokenStatus.Pending,token=uuid.uuid1())
+            token = uuid.uuid1()
+            activation_code = models.AccountActivation(employee_id=emp.id,email = emp.email,status=enums.TokenStatus.Pending,token=token)
             activation_codes_to_add.append(activation_code)
+            email_data.append(([emp.email],{
+                'name': emp.first_name,
+                'code': token,
+                'psw': emp.password,
+            }))
         
         db.add_all(activation_codes_to_add)
-        db.flush()
         
-        
-            #db.commit() idha mayhemkch fl mail teb3ath wala le wnzidou bouton f web bch inajm yekhou mail idha majehouch 
+            
+        for email_datum in email_data:
+            await emailUtil.simple_send(email_datum[0], email_datum[1])
+        db.commit()
+             
+
+        #db.commit() idha mayhemkch fl mail teb3ath wala le wnzidou bouton f web bch inajm yekhou mail idha majehouch 
             #db.refresh(activation_code)
 
             #send confirmation email
-        for code in activation_codes_to_add:
-            await emailUtil.simple_send([db_employee.email],{
-                'name':db_employee.first_name,
-                'code':code.token,
-                'psw':not_hashed_psw,
-            })
-
-        
         #db.add_all([[models.EmployeeRole(employee_id= emp.id, role=role) for role in roles_par_email[emp.email]] for emp in employees_to_add])
         #db.commit()
 
+    #except Exception as e:
+    #    db.rollback()
+    #    text=str(e)
+    #    add_error(text,db)
+    #    raise HTTPException(status_code=500 ,detail=get_error_message(text))
 
-
-        
-    except Exception as e:
-        db.rollback()
-        text=str(e)
-        add_error(text,db)
-        raise HTTPException(status_code=500 ,detail=get_error_message(text))
-
-    return schemas.ImportResponse(
-        detail="file uploaded successfully",
-        status_code=201
-    ) 
+        return schemas.ImportResponse(
+            detail="file uploaded successfully",
+            status_code=201
+        ) 
 
 def add_error(text ,db):
     try:
@@ -390,7 +399,7 @@ def getPossibleFields(db: Session = Depends(get_db)):
     )
 
 @app.post ("/employees/test")
-def upload(entry: schemas.MatchyUploadEntry, db: Session = Depends (get_db)):
+async def upload(entry: schemas.MatchyUploadEntry, db: Session = Depends (get_db)):
     employees= entry.lines
     if not employees: #front lezmou ygeri enou fama au moins ligne 
         raise HTTPException(status_code=400, detail="Nothing to do , empty file")
@@ -403,7 +412,7 @@ def upload(entry: schemas.MatchyUploadEntry, db: Session = Depends (get_db)):
             detail=f"Missing mandatory fields : {(', ').join([mandatory_fields[field] for field in missing_mandatory_fields]) }"
         )
     
-    return valid_employees_data_and_upload(employees, entry.forceUpload , db)
+    return await valid_employees_data_and_upload(employees, entry.forceUpload , db)
 
     
 
