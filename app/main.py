@@ -330,9 +330,14 @@ async def valid_employees_data_and_upload(employees:list, force_upload: bool, db
         
         db.add_all(activation_codes_to_add)
         
+
+        # choice1: wait for the sending (tasks time , in case problem , we rollback all transactions )
             
-        for email_datum in email_data:
-            await emailUtil.simple_send(email_datum[0], email_datum[1])
+        #for email_datum in email_data:
+        #    await emailUtil.simple_send(email_datum[0], email_datum[1])
+
+
+        #choice 2: do it using background tasks ( if failed no problem , add btn we haven't received mail yet? send again  )
         db.commit()
              
 
