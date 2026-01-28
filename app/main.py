@@ -1,9 +1,9 @@
 from email.mime import message
 from typing import Annotated
 import uuid
-from fastapi import Depends, FastAPI, HTTPException ,status
+from fastapi import Depends, FastAPI, HTTPException ,status , BackgroundTasks
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session 
 
 from app.routers import employee
 
@@ -28,8 +28,11 @@ app.add_middleware(
 )
 
 
-async def pagination_params(skip: int = 0, limit: int = 10):
+def pagination_params(skip: int = 0, limit: int = 10):
     return {"skip": skip, "limit": limit}
+
+
+
 
 # Dependency
 def get_db():
@@ -38,6 +41,22 @@ def get_db():
         yield db
     finally:
         db.close()
+        
+DbDep = Annotated[Session, Depends(get_db)]
+PaginationDep = Annotated[dict, Depends(pagination_params)]
+
+
+@app.get("/employee/")
+def get_all(db: DbDep, pagination_params: PaginationDep):
+        return db.query(models.Employee).all()
+
+def get_all_products(db:DbDep, pagination_params: PaginationDep):
+        return db.query(models.Product).all()
+        
+        #async def common_parameters(q: str | None = None, skip: int = 0, limit: int = 100):
+    #return {"q": q, "skip": skip, "limit": limit}
+
+
 
 @app.get("/")
 async def root():
@@ -45,12 +64,11 @@ async def root():
     "first_name" : "aaa",
     "last_name" : "vvv"   
     })
-PaginationDep = Annotated[pagination_params, Depends()]
-DbDep = Annotated[Session, Depends(get_db)] 
 
-@app.get("/employees")
-def get_all(db: DbDep ):
-    pass
+
+#@app.get("/employees")
+#def get_all(db: DbDep ):
+#    pass
 
 @app.post("/employee/",response_model=schemas.EmployeeOut)
 async def create_user(employee: schemas.EmployeeCreate,db:Session = Depends(get_db)):
@@ -236,7 +254,7 @@ def validate_employee_data(employee):
                 employee_to_add[field] = converted_val
     return (errors , Warnings , wrong_cells, employee_to_add )
 
-async def valid_employees_data_and_upload(employees:list, force_upload: bool, db:Session = Depends(get_db)):
+def valid_employees_data_and_upload(employees:list, force_upload: bool, backgroundTasks: BackgroundTasks, db:Session = Depends(get_db)):
     #try:
          
         errors = []
@@ -333,8 +351,8 @@ async def valid_employees_data_and_upload(employees:list, force_upload: bool, db
 
         # choice1: wait for the sending (tasks time , in case problem , we rollback all transactions )
             
-        #for email_datum in email_data:
-        #    await emailUtil.simple_send(email_datum[0], email_datum[1])
+        for email_datum in email_data:
+            backgroundTasks.add_task(emailUtil.simple_send, email_datum[0], email_datum[1])
 
 
         #choice 2: do it using background tasks ( if failed no problem , add btn we haven't received mail yet? send again  )
@@ -404,7 +422,7 @@ def getPossibleFields(db: Session = Depends(get_db)):
     )
 
 @app.post ("/employees/test")
-async def upload(entry: schemas.MatchyUploadEntry, db: Session = Depends (get_db)):
+async def upload(entry: schemas.MatchyUploadEntry,backgroundTasks: BackgroundTasks, db: Session = Depends (get_db)):
     employees= entry.lines
     if not employees: #front lezmou ygeri enou fama au moins ligne 
         raise HTTPException(status_code=400, detail="Nothing to do , empty file")
@@ -417,7 +435,7 @@ async def upload(entry: schemas.MatchyUploadEntry, db: Session = Depends (get_db
             detail=f"Missing mandatory fields : {(', ').join([mandatory_fields[field] for field in missing_mandatory_fields]) }"
         )
     
-    return await valid_employees_data_and_upload(employees, entry.forceUpload , db)
+    return valid_employees_data_and_upload(employees, entry.forceUpload ,backgroundTasks, db)
 
     
 
