@@ -1,7 +1,7 @@
 from email.mime import message
 from typing import Annotated
 import uuid
-from fastapi import Depends, FastAPI, HTTPException ,status , BackgroundTasks
+from fastapi import Depends, FastAPI, HTTPException, Header ,status , BackgroundTasks
 
 from sqlalchemy.orm import Session 
 
@@ -28,8 +28,14 @@ app.add_middleware(
 )
 
 
-def pagination_params(skip: int = 0, limit: int = 10):
-    return {"skip": skip, "limit": limit}
+#def pagination_params(skip: int = 0, limit: int = 10):
+#    return {"skip": skip, "limit": limit}
+
+class pagination_params:
+    def __init__(self, q: str | None = None, skip: int = 0, limit: int = 100):
+        self.q = q
+        self.skip = skip
+        self.limit = limit
 
 
 
@@ -41,13 +47,30 @@ def get_db():
         yield db
     finally:
         db.close()
-        
+
+class mohamedali:
+    def __init__(self,name):
+        self.name = name
+
+async def verify_token(x_token: Annotated[str, Header()]):
+    if x_token != "fake-super-secret-token":
+        raise HTTPException(status_code=400, detail="X-Token header invalid")
+
+
+async def verify_key(x_key: Annotated[str, Header()]):
+    if x_key != "fake-super-secret-key":
+        raise HTTPException(status_code=400, detail="X-Key header invalid")
+    return x_key
+
+PaginationDep = Annotated[pagination_params, Depends(pagination_params)]     
 DbDep = Annotated[Session, Depends(get_db)]
-PaginationDep = Annotated[dict, Depends(pagination_params)]
+
+
 
 
 @app.get("/employee/")
 def get_all(db: DbDep, pagination_params: PaginationDep):
+        #pagination_params.limit best practice ...tnajm t3aytelha ka autocomplit...
         return db.query(models.Employee).all()
 
 def get_all_products(db:DbDep, pagination_params: PaginationDep):
