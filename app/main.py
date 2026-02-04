@@ -2,6 +2,8 @@ from email.mime import message
 from typing import Annotated
 import uuid
 from fastapi import Depends, FastAPI, HTTPException, Header ,status , BackgroundTasks
+from fastapi.security import OAuth2PasswordBearer , OAuth2PasswordRequestForm
+
 
 from sqlalchemy.orm import Session 
 
@@ -17,8 +19,131 @@ from sqlalchemy.orm import Session
 from app.crud import add_error
 from app import models, schemas
 from fastapi.middleware.cors import CORSMiddleware
+
+
+from pydantic import BaseModel
+
+
+
+#async def verify_token(x_token: Annotated[str, Header()]):
+#    pass
+#    #if x_token != "fake-super-secret-token":
+#    #    raise HTTPException(status_code=400, detail="X-Token header invalid")
+#
+#
+#async def verify_key(x_key: Annotated[str, Header()]):
+#    if x_key != "fake-super-secret-key":
+#        pass
+#    #    raise HTTPException(status_code=400, detail="X-Key header invalid")
+#    #return x_key
+
+
 app = FastAPI()
+#dependencies=[Depends(verify_token), Depends(verify_key)]
 # fixme : please use specific origins 
+
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+
+def fake_hash_password(password: str):
+    return "fakehashed" + password
+
+
+fake_users_db = {
+    "medali": {
+        "username": "medali",
+        "full_name": "John Doe",
+        "email": "medali@example.com",
+        "hashed_password": "fakehashedsecret",
+        "disabled": False,
+    },
+    "alice": {
+        "username": "alice",
+        "full_name": "Alice Wonderson",
+        "email": "alice@example.com",
+        "hashed_password": "fakehashedsecret2",
+        "disabled": True,
+    },
+}
+
+class User(BaseModel):
+    username: str
+    email: str | None = None
+    full_name: str | None = None
+    disabled: bool | None = None
+
+
+class UserInDB(User):
+    hashed_password: str
+
+
+def get_user(db, username: str):
+    if username in db:
+        user_dict = db[username]
+        return UserInDB(**user_dict)
+
+
+def fake_decode_token(token):
+    # This doesn't provide any security at all
+    # Check the next version
+    user = get_user(fake_users_db, token)
+    return user
+
+
+async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)]):
+    user = fake_decode_token(token)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+async def get_current_active_user(
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    if current_user.disabled:
+        raise HTTPException(status_code=400, detail="Inactive user")
+    return current_user
+
+
+@app.post("/token")
+async def login(form_data: Annotated[OAuth2PasswordRequestForm, Depends()]):
+    user_dict = fake_users_db.get(form_data.username)
+    if not user_dict:
+        raise HTTPException(status_code=400, detail="Incorrect username or password")
+    user = UserInDB(**user_dict)
+    hashed_password = fake_hash_password(form_data.password)
+    if not hashed_password == user.hashed_password:
+        raise HTTPException(status_code=400, detail="Incorrect username or password")
+
+    return {"access_token": user.username, "token_type": "bearer"}
+
+
+@app.get("/users/me")
+async def read_users_me(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+):
+    return current_user
+
+########
+
+
+
+
+@app.get("/items/")
+async def read_items(token: Annotated[str, Depends(oauth2_scheme)]):
+    return {"token": token}
+
+
+
+
+
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -44,23 +169,20 @@ class pagination_params:
 def get_db():
     db= SessionLocal()
     try:
+        a = 5
         yield db
     finally:
+        b = 6 
         db.close()
+
+
+
 
 class mohamedali:
     def __init__(self,name):
         self.name = name
 
-async def verify_token(x_token: Annotated[str, Header()]):
-    if x_token != "fake-super-secret-token":
-        raise HTTPException(status_code=400, detail="X-Token header invalid")
 
-
-async def verify_key(x_key: Annotated[str, Header()]):
-    if x_key != "fake-super-secret-key":
-        raise HTTPException(status_code=400, detail="X-Key header invalid")
-    return x_key
 
 PaginationDep = Annotated[pagination_params, Depends(pagination_params)]     
 DbDep = Annotated[Session, Depends(get_db)]
@@ -70,14 +192,18 @@ DbDep = Annotated[Session, Depends(get_db)]
 
 @app.get("/employee/")
 def get_all(db: DbDep, pagination_params: PaginationDep):
+        x = 6
+        mohamedali ="abcd"
         #pagination_params.limit best practice ...tnajm t3aytelha ka autocomplit...
         return db.query(models.Employee).all()
 
-def get_all_products(db:DbDep, pagination_params: PaginationDep):
-        return db.query(models.Product).all()
-        
-        #async def common_parameters(q: str | None = None, skip: int = 0, limit: int = 100):
-    #return {"q": q, "skip": skip, "limit": limit}
+#def get_all_products(db:DbDep, pagination_params: PaginationDep, key: Annotated[str, Depends(verify_key)]):
+#        return db.query(models.Product).all()
+#        
+#        #async def common_parameters(q: str | None = None, skip: int = 0, limit: int = 100):
+#    #return {"q": q, "skip": skip, "limit": limit}
+
+
 
 
 
